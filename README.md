@@ -1,2 +1,88 @@
-# bp-doctor
-鍟嗕笟绛栧垝涔︿綋妫€鎶€鑳斤細37 鏉＄鐞嗗鍒ゆ嵁 + 6 绫昏储鍔℃牎楠?+ 14 鏉¤瑷€鎵弿
+# BP Doctor 商业策划书体检官
+
+一个给 AI Agent 用的 Skill：把商业计划书按"评委/投资人视角"拆开体检，算清财务，再把语言规范一遍。
+
+## 它和"AI 润色"有什么不同
+
+| | 普通 AI 润色 | BP Doctor |
+|---|---|---|
+| 干什么 | 把句子改通顺 | 先判断逻辑站不站得住，再改语言 |
+| 依据 | 语感 | 37 条管理学判据 + 6 类财务校验 |
+| 输出 | 一段改好的文字 | 红黄绿报告 + 定位到段落的证据 + 改法 |
+| 会不会编数 | 会 | 不会，算不平只报红并给正确算法 |
+
+## 目录结构
+
+```
+bp-doctor/
+├── SKILL.md                      主文件：定位、铁律、四种模式、工作流
+├── README.md                     本文件：安装与分发
+├── references/
+│   ├── rulebook.md               37 条判据（判定/反例/改法/严重度/执行者）
+│   ├── finance-checks.md         6 类财务校验 + 行业基准区间表
+│   ├── language-guide.md         语言层 14 条扫描 + 中英禁用词表
+│   ├── json-spec.md              结构化输出 schema
+│   └── interview.md              五种致命追问 + 10 问访谈稿
+├── scripts/
+│   ├── lint_text.py              语言扫描器
+│   └── finance_check.py          财务一致性校验器
+└── examples/
+    ├── sample-bp.txt             示例稿（用来试跑语言扫描）
+    └── sample-finance.json       示例财务数据（用来试跑财务校验）
+```
+
+## 怎么装（四种方式，任选一种）
+
+### 方式一：装进豆包（本机）
+
+把整个 `bp-doctor` 文件夹复制到：
+
+```
+C:\Users\<你的用户名>\Doubao\skills\bp-doctor
+```
+
+重启豆包后，在对话里说"帮我体检这份 BP"，技能就会被唤起。
+
+### 方式二：装进 Claude Code / Claude 桌面版
+
+```powershell
+# Windows
+Copy-Item -Recurse .\bp-doctor "$env:USERPROFILE\.claude\skills\bp-doctor"
+```
+
+或直接手动放到 `~/.claude/skills/bp-doctor`。之后输入 `/bp-doctor` 或直接描述需求即可。
+
+### 方式三：用 skills CLI 一键装（需要先把仓库推到 GitHub）
+
+```bash
+npx skills add https://github.com/<你的账号>/bp-doctor --skill bp-doctor
+```
+
+### 方式四：什么都不装，直接发给别人
+
+把 `bp-doctor` 压缩成 zip 发过去，对方解压到自己工具的 skills 目录即可。**Skill 本质就是一个文件夹 + 一个 SKILL.md，没有依赖、没有安装程序。**
+
+## 怎么让别人用得上（分发路径）
+
+1. **最简单**：打包 zip，微信/飞书直接发，附一句"解压到 skills 目录"。
+2. **最容易被搜到**：推到 GitHub 公开仓库，README 写清安装命令。
+3. **进目录站**：仓库公开后，可提交到 `skills.sh`、`skills.cat`、`agskills.dev` 这类 Agent Skills 索引站，别人搜关键词就能装。
+4. **做成模板分享**：把 SKILL.md 和判据表贴到小红书/公众号，让别人自己复制——传播最快，但没法一键装。
+
+## 试跑（验证脚本能工作）
+
+```powershell
+# 语言扫描
+python .\scripts\lint_text.py .\examples\sample-bp.txt
+
+# 财务校验
+python .\scripts\finance_check.py .\examples\sample-finance.json
+```
+
+两个脚本都是纯标准库，不需要 pip install。
+
+## 边界
+
+- 只做中国大陆常见的比赛/融资类 BP，不做法律意见、不做投资建议。
+- 不做版式设计（美化交给 PPT 工具），只给结构。
+- 判据里的行业基准区间是区间不是定论，用户行业特殊时以用户口径为准，但必须标出来。
