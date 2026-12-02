@@ -81,8 +81,14 @@ def check_margin(data):
         ok = (lo - 0.05) <= nm <= (hi + 0.05)
         note = "落在行业区间" if ok else "超出行业区间"
         if nm < 0:
-            note = "早期亏损" + ("，已说明亏损换什么" if data.get("loss_reason") else "，且未说明亏损换什么")
-            ok = bool(data.get("loss_reason")) or (lo - 0.05) <= nm
+            reason = (data.get("loss_reason") or "").strip()
+            placeholders = {"", "-", "--", "无", "暂无", "待定", "na", "n/a", "没有", "未知"}
+            substantive = len(reason) >= 4 and reason.lower() not in placeholders
+            note = "早期亏损" + (
+                "，已说明亏损换什么：" + reason if substantive
+                else "，且未说明亏损换什么（需写清换规模/份额/数据/壁垒等，且不少于 4 字）"
+            )
+            ok = substantive
         rec("比率区间", "PASS" if ok else "FAIL",
             f"{spec['name']}净利率 {lo*100:.0f}-{hi*100:.0f}%", pct(nm), None, note)
 
@@ -93,7 +99,12 @@ def check_unit(data):
     freq, yrs = u.get("repurchase_per_year"), u.get("retention_years")
     if None in (arpu, gm, cac, freq, yrs):
         rec("单位经济", "NA", "缺 arpu / gross_margin / cac / repurchase_per_year / retention_years",
-            "-", None, "四项缺一不可")
+            "-", None, "五项缺一不可")
+        return
+    if min(arpu, gm, cac, freq, yrs) <= 0:
+        rec("单位经济", "FAIL", "arpu / gm / cac / 复购 / 留存 均须 > 0",
+            f"{arpu}/{gm}/{cac}/{freq}/{yrs}", None,
+            "输入含 0 或负数，LTV 与回本期无法计算（旧版会在此处除零崩溃）")
         return
     ind = INDUSTRY.get(data.get("industry") or "ecommerce")
     limit = ind["payback"] if ind else 12
@@ -132,37 +143,89 @@ def check_dilution(data):
 
 def check_growth(data):
     g = data.get("growth") or {}
-    rg, ig, nwc_ratio = g.get("revenue_growth"), g.get("industry_growth"), g.get("nwc_to_revenue")
+    rg = g.get("revenue_growth")
+    nwc_ratio = g.get("nwc_to_revenue")
+    cash_change = g.get("cash_change")       # 期末现金余额变动，负数 = 被消耗
+    financing = g.get("financing_inflow")    # 同期融资流入
     if rg is None:
         rec("增长-现金流", "NA", "缺 revenue_growth", "-", None, "需要收入增速")
         return
     if rg < 0.2:
         rec("增长-现金流", "NA", "增速 < 20%，不判此项", pct(rg), None, "低增速不构成营运资金压力")
         return
+    tier = "high" if rg >= 0.5 else "mid"
     if nwc_ratio is None:
-        rec("增长-现金流", "FAIL", f"增速 {pct(rg)} 但无 NWC 占收入比", "-", None,
-            "高增长必然吃现金，缺 NWC 测算")
+        vd = "FAIL" if tier == "high" else "WARN"
+        rec("增长-现金流", vd, f"增速 {pct(rg)} 但无 NWC 占收入比", "-", None,
+            "高增长必然吃现金，缺 NWC 测算" if tier == "high"
+            else "增速超 20%，建议补 NWC 占收入比")
         return
     delta = rg * nwc_ratio
-    vd = "PASS" if delta > 0 else "FAIL"
-    rec("增长-现金流", vd, "营运资金占用增量 ≈ 收入增速 × NWC 占收入比",
-        pct(delta), None,
-        "已计入增长对现金的消耗" if vd == "PASS" else "未计入")
+    if cash_change is None:
+        vd = "FAIL" if tier == "high" else "WARN"
+        rec("增长-现金流", vd,
+            f"占用增量 ≈ {pct(delta)}，需验证现金端（cash_change / financing_inflow）",
+            "缺现金余额变动", None,
+            "只算了占用增量，未验证现金是否同步下降或有融资补充——旧版在此处误判 PASS")
+        return
+    cash_covered = (cash_change < 0) or ((financing or 0) > 0)
+    if delta <= 0:
+        vd, note = "WARN", "占用增量为非正，检查 NWC 口径"
+    elif cash_covered:
+        vd = "PASS"
+        note = (f"占用增量 {pct(delta)} 已被现金端吸收："
+                + ("现金同步下降" if cash_change < 0 else "有融资补充"))
+    elif tier == "high":
+        vd, note = "FAIL", (f"增速 {pct(rg)} 吃现金 {pct(delta)}，"
+                            "但现金未见下降且无融资补充——账不平")
+    else:
+        vd, note = "WARN", (f"增速 {pct(rg)} 吃现金 {pct(delta)}，"
+                            "现金端未对应，建议补现金或融资测算")
+    rec("增长-现金流", vd,
+        "占用增量 ≈ 增速 × NWC 占收入比，且现金下降或有融资补充",
+        f"占用 {pct(delta)}；现金变动 {cash_change}；融资 {financing or 0}", None, note)
 
 
 def check_sensitivity(data):
     s = data.get("sensitivity") or {}
-    base, stress, key = s.get("base_outcome"), s.get("stressed_outcome"), s.get("assumption")
-    if base is None or stress is None:
-        rec("敏感性", "NA", "缺 base_outcome / stressed_outcome", "-", None,
-            "至少两个关键假设做 ±20%")
+    scenarios = s.get("scenarios")
+    if not scenarios:
+        base, stress, key = s.get("base_outcome"), s.get("stressed_outcome"), s.get("assumption")
+        if base is None or stress is None:
+            rec("敏感性", "NA", "缺 base_outcome / stressed_outcome", "-", None,
+                "至少两个关键假设做 ±20%")
+            return
+        scenarios = [{"assumption": key, "base_outcome": base, "stressed_outcome": stress}]
+
+    valid, flipped = [], []
+    for sc in scenarios:
+        if not isinstance(sc, dict):
+            continue
+        base, stress = sc.get("base_outcome"), sc.get("stressed_outcome")
+        if base is None or stress is None:
+            continue
+        key = sc.get("assumption") or "关键假设"
+        valid.append((key, base, stress))
+        if (base > 0 >= stress) or (base < 0 <= stress):
+            flipped.append(f"{key}（{base}→{stress}）")
+
+    if not valid:
+        rec("敏感性", "NA", "无有效 base/stress 数据", "-", None, "至少两个关键假设做 ±20%")
         return
-    flipped = (base > 0 >= stress) or (base < 0 <= stress)
-    rec("敏感性", "WARN" if flipped else "PASS",
-        "关键假设 ±20% 后结论不翻转",
-        f"{key or '关键假设'}：{base} → {stress}",
-        round(stress - base, 2),
-        "结论翻转，需补'如果翻转怎么办'" if flipped else "结论稳健")
+
+    if flipped:
+        vd = "WARN"
+        note = "结论翻转：" + "、".join(flipped) + "；需补'如果翻转怎么办'"
+    elif len(valid) < 2:
+        vd = "WARN"
+        note = f"仅测了 {len(valid)} 个关键假设，判据要求至少 2 个；现有假设结论稳健"
+    else:
+        vd = "PASS"
+        note = f"{len(valid)} 个关键假设压力测试后结论均稳健"
+
+    rec("敏感性", vd, "关键假设 ±20% 后结论不翻转（至少 2 个假设）",
+        f"测了 {len(valid)} 个假设" + (f"；翻转 {len(flipped)} 个" if flipped else ""),
+        None, note)
 
 
 def main():
