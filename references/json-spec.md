@@ -102,11 +102,21 @@
     }
   ],
   "unitEconomics": { "cac": 200, "ltv": 319, "ratio": 1.6, "paybackMonths": 38, "verdict": "FAIL" },
-  "valuation": { "preMoney": 19500, "raise": 500, "dilution": 2.5, "verdict": "FAIL" }
+  "valuation": { "preMoney": 19500, "raise": 500, "dilution": 2.5, "verdict": "FAIL" },
+  "growth": { "revenueGrowth": 3.0, "nwcToRevenue": 0.25, "cashChange": -80, "financingInflow": 500, "verdict": "PASS" },
+  "sensitivity": {
+    "scenarios": [
+      { "assumption": "客单价", "baseOutcome": 120, "stressedOutcome": -15 },
+      { "assumption": "获客成本", "baseOutcome": 120, "stressedOutcome": 45 }
+    ],
+    "verdict": "WARN"
+  }
 }
 ```
 
 `checks` 顺序固定：`三表勾稽` / `比率区间` / `单位经济` / `稀释比例` / `增长-现金流` / `敏感性`。
+
+脚本输入字段见 `examples/sample-finance.json`：`growth` 节点除 `revenue_growth` 外，须提供 `nwc_to_revenue` 与 `cash_change`（或 `financing_inflow`）才能判定通过；`sensitivity.scenarios` 为多假设数组，旧的单对 `assumption` / `base_outcome` / `stressed_outcome` 字段兼容但只算 1 个假设。
 
 ### language
 
