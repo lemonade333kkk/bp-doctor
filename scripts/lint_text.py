@@ -54,6 +54,19 @@ def ctx(text, m, width=18):
     return text[a:b].replace("\n", " ")
 
 
+def sentence_at(text, pos):
+    """取包含 pos 的完整句子（以 RE_SENT 分隔符为界），用于精确判断同句是否有数字。"""
+    start = 0
+    for sm in RE_SENT.finditer(text):
+        if sm.end() <= pos:
+            start = sm.end()
+        else:
+            break
+    em = RE_SENT.search(text, pos)
+    end = em.start() if em else len(text)
+    return text[start:end].strip()
+
+
 def add(scans, sid, rule, hits, count, samples, limit=3):
     scans.append({
         "id": sid,
@@ -89,7 +102,7 @@ def main():
     idx = 0
     while len(samples) < 3:
         i = text.find("——", idx)
-        if i < -1 or i == -1:
+        if i == -1:
             break
         samples.append("位置：" + text[max(0, i - 20):i + 20].replace("\n", " "))
         idx = i + 2
@@ -109,13 +122,13 @@ def main():
     add(scans, "L4", "AI 套话词（须换成具体动作+数字）", hits, len(BANNED),
         ["命中词：" + w for w in hits])
 
-    # L5 极限词无据
+    # L5 极限词无据——按完整句子判断，不再用 ±22 字符窗口近似
     hits = []
     for w in EXTREME:
         for m in re.finditer(re.escape(w), text):
-            sent = ctx(text, m, 22)
+            sent = sentence_at(text, m.start())
             if not re.search(r"\d", sent):
-                hits.append(f"{w}（同句无数字）：{sent}")
+                hits.append(f"{w}（同句无数字）：{sent[:80]}")
     add(scans, "L5", "极限词无数据支撑", hits, len(sents),
         hits[:3])
 
