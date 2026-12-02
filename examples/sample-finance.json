@@ -30,11 +30,22 @@
   "growth": {
     "revenue_growth": 3.0,
     "industry_growth": 0.08,
-    "nwc_to_revenue": null
+    "nwc_to_revenue": 0.25,
+    "cash_change": -80,
+    "financing_inflow": 500
   },
   "sensitivity": {
-    "assumption": "客单价",
-    "base_outcome": 120,
-    "stressed_outcome": -15
+    "scenarios": [
+      {
+        "assumption": "客单价",
+        "base_outcome": 120,
+        "stressed_outcome": -15
+      },
+      {
+        "assumption": "获客成本",
+        "base_outcome": 120,
+        "stressed_outcome": 45
+      }
+    ]
   }
 }
